@@ -59,7 +59,7 @@ Sessions use `app/board.py` (a CLI) to read and write the board, so nobody edits
 Copy `skills/miro-orchestrator` to `~/.claude/skills/miro-orchestrator/`
 (Windows: `C:\Users\<you>\.claude\skills\miro-orchestrator\`), or:
 ```
-npx skills add Platinklaue/miro-orchestrator-skill
+npx skills add Platinklaue/Orchestrator
 ```
 **Then replace `<orchestrator-app>`** in `SKILL.md` and `references/*.md` with the folder you copied
 `app/` to, so sessions find `board.py`.
