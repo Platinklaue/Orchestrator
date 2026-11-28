@@ -17,6 +17,9 @@ round teaches you something (add a numbered "hygiene" rule, never a long story).
    bot, visual snapshots that the worker looks at, lint/palette checks).
 5. **Commit:** `T<nn>: <what>` + the co-author trailer; never push, never merge.
 6. **Board updates:** only outbox JSON (format in `batch-sync.md`); start / halfway / end.
+   Pictures you make (screenshots, GIFs, renders, sprites) go into the Art tab right away with
+   `python <orchestrator-app>/board.py --root <board-root> gallery add <file> --folder <A/B>
+   --reason "<why>" --model <your model id or tool> --card T<nn>`; name the printed #ID in your outbox note.
    Visual or feel work ends in `Review: playtest` (90%) with "Try:"/"Look at:" steps.
 7. **Design questions:** pick a sensible reversible default, note "Assumed: ..." in the commit
    and the card, continue. "In progress: needs input" only if truly blocked.

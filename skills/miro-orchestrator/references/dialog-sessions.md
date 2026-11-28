@@ -1,40 +1,40 @@
-# Dialog sessions for "Todo: needs your input" cards
+# Dialog chats for "Todo: needs your input" cards
 
 Some cards need the user's taste or a real decision (art style, story, how a big feature should
-work). Instead of a long chat in the main session, each such card gets its own **conversation
-session**: the user clicks the card's **Session** link on the board, a terminal window opens with a
-Claude Code agent that already knows the card, the context and a set of options, and talks it
-through with them. When they are done, the agent writes the decisions down, turns them into todo
-cards and closes itself.
+work). Instead of a long chat in the main session, each such card gets its own **conversation**:
+the user presses **💬 Chat** on the card in the Orchestrator app (kanban card, or the Overview's
+"Needs you" list) - on the PC, or on the phone/laptop through Tailscale. The app starts a Claude Code
+session on this PC that already knows the card, the context and a set of options, and shows it as a
+chat. When they are done, the agent writes the decisions down, updates the board, commits, and the chat
+closes itself. No browser link, no terminal window, no launcher.
 
-## How it works (Windows; scripts in `scripts/dialog/`)
-- `task-launcher.ps1` - a tiny local web server on `127.0.0.1:<launcherPort>` (default 47821).
-  Opening `/task/T48` starts the session for card T48. Only ids listed in `tasks.json` are accepted;
-  nothing from the request is executed. `/` lists all open sessions.
-- `install-launcher.ps1` - starts the launcher now and at every login (Startup shortcut);
-  `-Uninstall` removes it.
-- `launch-task.ps1` - for one card: creates a fresh git worktree on `decision/<T>-<timestamp>` from
-  origin/main, starts `claude --agent <agent>` with the card's prompt and a finishing protocol,
-  and cleans up after the session marks itself done.
-- `tasks.json` - one entry per needs-input card: `{"T48": {"title": "...", "agent": "<agent name>", "prompt": "..."}}`.
-- `orchestrator.json` - project name, repo path, board folder, port, commit trailer.
+## How the app runs a chat (Orchestrater_App/chats.py)
+- First press: a fresh git worktree on `decision/<T>-<stamp>` from origin/main (from HEAD without a
+  remote; the project folder itself if it is no git repo) in `<repo>_sessions/`.
+- Each turn is one headless `claude -p` call in that worktree (`--session-id`, then `--resume`), with the
+  card's agent (`--agent`, if `.claude/agents/<agent>.md` exists), `--permission-mode acceptEdits`, the
+  board folder added (`--add-dir`), and allowed commands: git add/commit/push/fetch/rebase/status/diff/log,
+  gh pr create/merge/view, `python <app>/board.py ...`, `touch .session-done`. Anything else is denied and
+  shown in the chat as "Not allowed in the app chat".
+- The opening prompt is the card's `tasks.json` entry (below); without one, a generic one built from the
+  card's title and description.
+- The app appends the **finishing protocol**: decisions into `Docs/DECISIONS.md` + spec; card update with
+  board.py (Done, or "Todo: Claude can do" at 30% if building is still to do); new build cards with
+  `board.py next T` / `add`; commit `T<nn>: <summary>`; push + `gh pr create` + `gh pr merge --merge
+  --delete-branch` (without a remote: commit only, the orchestrator merges `decision/*` in its next round);
+  one closing line; `touch .session-done`. The app then marks the chat finished and removes the worktree
+  only if its commits are in main (unmerged work is kept).
+- "⌨ Terminal on PC" in the chat opens the same session in a terminal on the PC (`claude --resume`).
+- Chats are stored in `<board-root>/chats/<T>-<stamp>.json` (messages, state, branch, session id).
 
-## Making a card a dialog session (orchestrator or worker)
-1. Write the `tasks.json` entry. The prompt must contain:
-   - the card's question and the user's own words (verbatim, if it came from the ideas inbox);
-   - what to read first (spec sections, decisions, related cards);
-   - **3-8 concrete options** to bring to the conversation (the user asked for this: "come up with
-     ideas and then ask me"), plus the open questions;
-   - what to produce at the end: decisions in `Docs/DECISIONS.md` (and the spec), todo cards as
-     outbox `create` files with fresh T-numbers (reserve with `mkdir <claims>/TNUM-T..`), the card
-     itself set to Done.
-2. Pick the agent: a project agent if one fits (e.g. game-designer, art-director), else `general-purpose`.
-3. Commit `tasks.json` (`ideas: T48 ... session`).
-4. Create/update the card: Status `Todo: needs your input`, Owner `You`, Session
-   `http://127.0.0.1:<port>/task/T48`, Description says "Click Session to start the conversation".
+## Making a card a dialog chat (orchestrator or worker)
+1. Write the `Tools/Workflow/tasks.json` entry (session builder below).
+2. Pick the agent: a project agent if one fits (e.g. game-designer, art-director), else leave it empty.
+3. Commit `tasks.json` (`ideas: T48 ... chat`).
+4. Card: `$B set kanban T48 Status="Todo: needs your input" Owner=You Description="▱▱▱▱▱▱▱▱▱▱ 0% | Press 💬 Chat to talk it through: <one-line topic>"`.
+   The Session column stays empty (no links any more).
 
-## Session builder (how the orchestrator writes a session)
-Every needs-input card gets a `tasks.json` entry built from this template:
+## Session builder (how the orchestrator writes the opening prompt)
 ```json
 "T173": { "title": "Slaves: prisoners as workers, quarters, slave trade", "agent": "game-designer", "prompt": "..." }
 ```
@@ -47,48 +47,16 @@ The prompt (the agent has no other context) has these parts, in this order:
    pick and why; include "keep as is" when it is real.
 5. **Open questions:** the 2-5 decisions the user must make, in the order to ask them.
 6. **Tone and pace:** one question at a time, the user's language, numbered options, accept "you decide".
-7. **Finish:** decisions into `Docs/DECISIONS.md` (`## T<nn> ...`, date, "Decided by the user") and the spec;
-   build cards as outbox `create` files with reserved numbers; this card Done; the finishing protocol below.
-Then commit `tasks.json`, set the card `Todo: needs your input`, Owner `You`, Session = the link,
-Description "Click Session to talk it through: <one-line topic>".
+   Short messages - the user may be on the phone. Plain text (no interactive question widgets).
+7. **Finish:** the app adds the finishing protocol; mention anything card-specific (e.g. which spec section).
+Visual choices (several sprites/sheets) belong in a **design round** instead (`local-board.md`), or both:
+the chat settles the direction, the design round picks the art.
 
-## When the session finishes
-The finishing protocol (in `launch-task.ps1`) makes the agent: write an outbox file setting the card
-to Done (or "Todo: Claude can do" if building is still to do), commit, push, open and merge a PR
-(needs `gh` and a GitHub remote; without them, it commits on its branch and the orchestrator merges
-`decision/*` branches in its next round), then touch `.session-done`, which closes the window.
+## The orchestrator, each round
+- Merge any `decision/*` branch that is not merged yet (chats in repos without a remote, or a failed merge).
+- Cards the chat set to "Todo: Claude can do" are normal queue cards now.
+- Treat the decisions like any other recorded decision.
 
-The orchestrator, each round: merges any `decision/*` branch that is not merged yet, syncs the new
-cards from the outbox, and treats the decisions like any other recorded decision.
-
-## Without the launcher (macOS/Linux, or the user prefers chat)
-Run the same prompt as a conversation in the main session (or a subagent the user talks to via
-SendMessage), and do the same finishing steps by hand.
-
-## Opening sessions from a laptop or phone (Remote Control)
-The launcher link (`http://127.0.0.1:<port>/...`) only works on the machine that runs the project. Claude
-Code's **Remote Control** makes a session that runs on that machine visible in **claude.ai/code** and the
-**Claude app** (same claude.ai account; Pro/Max/Team/Enterprise). The session, files, tools and the
-project's editor stay on the desktop, which must stay on. Docs: https://code.claude.com/docs/en/remote-control.md
-Cloud sessions (`claude --cloud`) are not used here: they have no local engine/editor and no local MCP.
-
-**One-time setup on the desktop (interactive, the user does it):** in the repo folder run
-`claude remote-control` once and answer the "Enable Remote Control?" and workspace-trust prompts
-(scripted starts fail with "Workspace not trusted" until then).
-
-**A. Sessions started on the desktop show up remotely.** `launch-task.ps1` adds
-`--remote-control "<T-id> <title>"` (turn off with `-NoRemote`). Start the session from the board on the
-desktop (or let the orchestrator start it), then on the laptop open claude.ai/code or the app → the
-session with that name (computer icon, green dot) → talk. The terminal also prints a URL / QR code.
-
-**B. Start a session from the laptop.** Keep a Remote Control server running on the desktop:
-`claude remote-control --name "<Project> dialogs" --spawn worktree` (in the repo folder; a startup
-shortcut can run it at login). On the laptop: claude.ai/code → that server → new session → type
-`/task T<nn>`. The project command `.claude/commands/task.md` loads the card's `tasks.json` entry, takes
-on its agent, branches `decision/T<nn>-<stamp>` and follows the same finishing protocol (without
-`.session-done`). The Miro card's Session link stays the desktop link; its Description says
-"From another device: claude.ai/code → <Project> dialogs → /task T<nn>".
-
-Not documented / to verify on first use: whether `--agent` + a starting prompt combine with
-`--remote-control` (if not, use route B), and getting the session URL programmatically (not available;
-find the session by name).
+## Without the app
+If the app is not available, run the same prompt as a conversation in the main session and do the
+finishing steps by hand. (The old terminal launcher in `scripts/dialog/` is legacy.)

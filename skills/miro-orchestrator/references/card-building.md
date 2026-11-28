@@ -13,7 +13,7 @@ Field definitions are in `board-setup.md` §1; the outbox format in `batch-sync.
 | Owner | `Claude` for build cards, `You` for cards waiting on the user (needs input, review summaries). |
 | Ready | `Ready`, or `Blocked` when it depends on another card / a parked idea / a design answer. |
 | Progress | the same number as the bar (0-100). |
-| Session | only on `Todo: needs your input` cards: the dialog-session link (`dialog-sessions.md`). |
+| Session | empty (old cards may hold a launcher link). `Todo: needs your input` cards are talked through in the app's 💬 chat (`dialog-sessions.md`). |
 
 **Description text rules** (the user reads these, often on a phone):
 - Plain short English, no code words unless needed; say *what the player/user sees*.

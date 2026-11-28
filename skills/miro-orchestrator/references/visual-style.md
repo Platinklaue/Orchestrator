@@ -9,7 +9,7 @@ on the `<th data-type="select">`), and keep them when adding options later.
 - **Colour = meaning, used consistently.** Green = done / ready / keep. Yellow/amber = in progress /
   waiting. Orange = needs the user. Red/pink = blocked / problem / rework. Blue = Claude / info.
   Grey = not started / not tested / on hold.
-- **Pastel backgrounds, dark text.** Miro draws select values as chips; pastel chips with dark text
+- **Pastel backgrounds, dark text.** The app draws select values as chips; pastel chips with dark text
   read best. Use at most one saturated colour per field (e.g. the "Done" green). Never a dark chip
   with dark text.
 - **One colour per milestone**, from a soft rainbow, in roadmap order, so the cards of one milestone

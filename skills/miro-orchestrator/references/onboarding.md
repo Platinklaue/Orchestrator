@@ -1,63 +1,59 @@
-# First run: check Miro, set everything up, explain the board
+# First run: create the board in the Orchestrator app, set everything up, explain it
 
-Run this the first time the skill is used in a project (no `<board-root>/config.json` yet), or
-whenever a Miro call fails with an auth/connection error. Be friendly and short: the user may have
-never used Miro or Claude Code plugins. One step at a time; confirm each step worked before the
-next. Never ask for passwords or tokens in chat.
+Run this the first time the skill is used in a project (no `<board-root>/board.json` yet). Be friendly
+and short; one step at a time; confirm each step worked before the next. **No Miro** - the board lives
+in the Orchestrator desktop app.
 
-## Step 1 - Is Miro connected?
-1. Look for Miro tools (`ToolSearch` query `miro`). If tools like `mcp__plugin_miro_miro__user_who_am_i`
-   exist, call it.
-   - It returns a user and team: Miro works. Say "You're connected to Miro as <name> (team <team>)."
-     and go to Step 2.
-   - It errors with auth / not connected: go to 1b.
-2. No Miro tools at all, or 1b (not signed in): walk the user through setup.
-   - **No Miro account yet:** "Create a free account at https://miro.com/signup (Google/Microsoft
-     sign-in works). The free plan is enough to start; it limits the number of editable boards, so
-     we use one board for the whole project." Wait until they say done.
-   - **Connect Claude Code to Miro:** the Miro plugin / MCP server must be installed and signed in.
-     Tell them to run `/plugin` in Claude Code, find **Miro** in the marketplace and install it (or,
-     if their setup uses MCP servers directly, add Miro's MCP server as described in Miro's docs:
-     https://developers.miro.com - search "MCP"). Then restart Claude Code if asked, and complete the
-     browser sign-in that opens. Do not guess commands you have not verified; if something differs
-     on their machine, ask them what they see.
-   - Check again with `user_who_am_i`. Loop until it works or the user wants to stop.
-3. Miro limits: about **100 MCP calls per day**. Tell the user once: "Claude batches all board updates
-   (2-4 calls per round), so this is plenty."
+## Step 1 - Is the app there?
+- `curl -s http://127.0.0.1:8765/api/ping` → `{"ok": true, "app": "orchestrator"}`: the app runs.
+- Not running: start it (`pythonw <orchestrator-app>/server.py`, or the
+  desktop shortcut "Session Orchestrator"). It starts with Windows anyway.
+- `board.py` lives in the app folder; nothing to install per project.
 
-## Step 2 - Which board?
-Ask (AskUserQuestion): "Create a new board for this project (recommended) / Use an existing board
-(paste the link)". For a new board use `board_create` with the project name. Save the board URL.
-
-## Step 3 - Project basics (ask only what you can't find)
+## Step 2 - Project basics (ask only what you can't find)
 Read the repo first (README, docs, plan, git remote). Then ask in ONE question set, with defaults:
 - Project name (default: repo folder name).
 - Milestones (default: read from the plan, else propose 5-8 and let them edit).
-- Areas for review questions (default: derived from the milestones).
+- Areas for review/design questions (default: derived from the milestones).
 - Max workers in parallel (default 3; see `session-settings.md`).
 - Language for board texts and reports (default: the language the user writes in).
 
-## Step 4 - Build the board
-Follow `board-setup.md`: frames, kanban, the tables, **Claude Session Settings**, **How this board
-works** tutorial frame, roadmap. Fill the kanban from the project's plan (one card per todo).
+## Step 3 - Create the board
+The board folder sits **next to the repo**, named `.<repo folder>_board` (e.g. `C:/Users/<you>/Projects/.my_game_board`
+for `C:/Users/<you>/Projects/My_Game`); the app finds `.*_board` folders in `~/Unity` and `~/Side_Projects`
+and matches them to the repo by name.
+```
+python <orchestrator-app>/board.py --root <board-root> init --name "<Project>" \
+  --milestones "Setup,M0 Prototype,M1 ...,M8 Polish" --areas "Movement,UI,Art" --repo "<repo path>"
+B="python <orchestrator-app>/board.py --root <board-root>"
+```
+`init` creates every table (kanban, My status, Claude Session Settings with defaults, Ideas inbox, Review
+questions, Design questions, Tasks for you), `config.json` with `"backend": "local"`, and the folders
+`outbox/`, `designs/`, `claims/`, `archive/`. Every project has the **Designs** tab (empty until the first
+design round). Then:
+- Settings the user chose: `$B set settings "Max workers at the same time" Value=2`, language, etc.
+- Fill the kanban from the plan, one card per todo: `$B next T` → `$B add kanban Title="T01 ..." Status="Todo: Claude can do"
+  Milestone="M0 Prototype" Owner=Claude Ready=Ready Progress=0 Description="▱▱▱▱▱▱▱▱▱▱ 0% | Next: ..."`
+  (`card-building.md`). Dependencies as "Blocked by T02, T03." in the description.
+- Cards that need the user's decision: "Todo: needs your input" + a `tasks.json` entry (`dialog-sessions.md`).
+- Visual choices (characters, sprites, screens): a design round (`local-board.md`, "Design rounds").
+- SPEC/PLAN stay in the repo as the source of truth.
 
-## Step 5 - Local plumbing (one-time, on the user's PC)
-- Board folder `<board-root>` + claims folder, `config.json`, `design_table.json` (ids), first
-  `board_batch.py ingest`.
-- Copy `scripts/board_batch.py` to the project's `Tools/Workflow/`.
-- Write the project's `AGENT_PROTOCOL.md` from the template.
-- Dialog sessions for "Todo: needs your input" cards: copy `scripts/dialog/*` to `Tools/Workflow/`,
-  create `orchestrator.json` from the example, start the launcher (`install-launcher.ps1`, Windows;
-  on macOS/Linux tell the user it is Windows-only for now and offer to run sessions from chat
-  instead). See `dialog-sessions.md`.
+## Step 4 - Local plumbing (one-time)
+- Write the project's `AGENT_PROTOCOL.md` from the template (workers write outbox files, never the board).
 - `Docs/DECISIONS.md` from the template.
+- `Tools/Workflow/tasks.json` (empty `{}`) for dialog chats.
+- Optional: copy `templates/task-command.md` to `.claude/commands/task.md` (terminal route for a dialog).
+- No launcher, no Miro setup.
 
-## Step 6 - Explain and hand over
-Give the user a 6-line tour (point at the tutorial frame on the board):
-1. Drop ideas into **Ideas inbox** - Claude turns them into cards.
-2. Set **My status** (Present / Reachable / AFK) - Claude adapts how it works.
-3. Cards you must decide sit in **Todo: needs your input** - click its Session link to talk it through.
-4. Finished features land in **Review: playtest** - answer the matching row in **Review questions**.
-5. Big choices Claude made or needs are in **Design questions**.
-6. **Claude Session Settings** - max workers and other knobs.
+## Step 5 - Explain and hand over
+The project now shows up in the app's sidebar. Give a short tour (`board-tutorial.md`):
+1. **Ideas inbox** - drop ideas; Claude turns them into cards.
+2. **My status** (Present / Reachable / AFK) - Claude adapts how it works.
+3. **Todo: needs your input** cards - press **💬 Chat** on the card to talk it through with Claude, on the PC,
+   phone or laptop.
+4. **Designs** - when there are visual options, pick them: Finished, Rework (with a note) or Merge.
+5. **Review: playtest** cards - answer the matching row in **Review questions**.
+6. **Design questions**, **Tasks for you**, **Claude Session Settings**.
+7. Phone/laptop: the same app at the Tailscale address (https://<pc>.<tailnet>.ts.net), 🌙 Good night included.
 Then ask: "Shall I start the first round?"

@@ -2,7 +2,7 @@
 
 Workers run in parallel, each in its **own git worktree**, on branch `agent/<name>`. They take
 the cards the orchestrator gives them, implement and test them, commit on their own branch and
-report. The orchestrator merges, verifies, pushes and updates the Miro board.
+report. The orchestrator merges, verifies, pushes and updates the board (Orchestrator app).
 
 Shared folders (outside the repo):
 - board: `<BOARD_ROOT>` (outbox, ideas, mirror, SLEEP_STATE.md)
@@ -29,7 +29,7 @@ fails, someone has it. Never delete another worker's claim.
   <lint/palette/format checks>.
 - Commit: `T25: <what>` + `Co-Authored-By: <model> <noreply@anthropic.com>`. Never push, never merge.
 
-## 4. Miro card updates: outbox only (never call Miro)
+## 4. Card updates: outbox only (never write the board, never use Miro)
 File `<BOARD_ROOT>/outbox/<UTC yyyyMMddTHHmmss>-<worker>-<task>-<n>.json`, one change per file:
 ```json
 {"task": "T38", "set": {"Status": "In progress: working", "Description": "▰▰▰▰▱▱▱▱▱▱ 40% | Done: ... Next: ... [agent/<name>]", "Progress": 40}}

@@ -77,9 +77,16 @@ every session has confirmed. It is not a standing permission for later.
 2. **Ask each one** with `SendMessage`, starting with a clear first line:
    "Good night from <project> orchestrator: please go into soft sleep now, the PC shuts down after
    everyone reports." Then: finish only what takes 10 minutes or less, WIP-commit the rest, save
-   your state file, close your editors and heavy programs, release your locks, then reply
-   'soft sleep done' (or 'cannot sleep: <reason>').
+   your state file, release your locks, close every program you started or used (see below), then
+   reply 'soft sleep done' (or 'cannot sleep: <reason>').
    Use `notify_when_idle: true` so you also hear when a session goes idle.
+   **Closing programs for good night** (every session, including you): save first (Unity: save
+   scenes and the project), then close everything the session started or used: Unity editor and
+   Unity Hub, game builds and players, emulators, dev servers and watchers, Gradle/Node/test
+   processes, test browsers and extra terminal windows (not your own). Confirm with `tasklist` (or
+   `ps`) that they are gone. Leave programs alone that the user opened for themselves. If a program
+   cannot be closed safely (unsaved work, a running build or export), say 'cannot sleep: <program> -
+   <reason>'; otherwise the shutdown force-closes whatever is still open.
 3. **Go into soft sleep yourself** (section above): workers finish or WIP-commit, merge what is
    verified, write `SLEEP_STATE.md` with "good night" in the first line, release the heavy lock and
    the tool slots.
@@ -89,10 +96,12 @@ every session has confirmed. It is not a standing permission for later.
      (a delivery notice says so) is "no answer".
    - Do not resend more than once. Never treat silence as agreement.
 5. **Decide:**
-   - **Everyone done:** check that no heavy program is still running (game engine editors,
-     builds, Gradle/Unity processes, the game itself). If one is, say which and do not shut down.
-     Otherwise shut down with a 2-minute delay so it can still be cancelled:
-     `shutdown /s /t 120 /c "Good night: all Claude sessions are in soft sleep"` on Windows
+   - **Everyone done** (every session reported soft sleep and none named a program to wait for):
+     shut down no matter which programs are still open; the shutdown force-closes them. Only a
+     session's 'cannot sleep: <reason or program>' stops it. Mention still-open heavy programs
+     (Unity, builds) in your final message for information. Shut down with a 2-minute delay so it
+     can still be cancelled:
+     `shutdown /s /f /t 120 /c "Good night: all Claude sessions are in soft sleep"` on Windows
      (`sudo shutdown -h +2` on Linux, `sudo shutdown -h +2` on macOS). Tell the user
      `shutdown /a` cancels it.
    - **Someone said "cannot sleep" or never answered:** do not shut down. Leave a short note in
@@ -110,6 +119,11 @@ When the PC is back on, "wake up" works as usual from `SLEEP_STATE.md`.
 3. Continue the round loop.
 
 ## Usage budget
+- **The Orchestrator app watches the real numbers** (the status line writes the 5-hour and weekly % to
+  `%APPDATA%/SessionOrchestrator/usage.json`; read it with `cat` if you need the current value instead of
+  guessing). At the user's threshold (default 90 %) the app sends every active session a **"Usage pause"**
+  message: a short soft sleep (5 minutes max, WIP-commit, SLEEP_STATE.md first line 'usage pause', keep
+  programs open). After the reset it sends "wake up" - continue from SLEEP_STATE.md as usual.
 - Only the user's `/usage` output shows the real numbers (5-hour window %, weekly %, reset
   times). Write them down each time the user shows them; you cannot read the meter yourself.
 - Calibration from real data: 3-4 workers use roughly 10-12% of the 5-hour window per hour;

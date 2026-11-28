@@ -6,8 +6,8 @@ and follows it. Changing a value never needs a chat message.
 
 ## Table "Claude Session Settings"
 Columns: `Setting` (text), `Value` (select or number), `What it does` (text). One row per setting.
-Select options are listed per row below; create the column as **text** if Miro cannot hold
-different options per row, and validate the value yourself (fall back to the default and say so).
+Select options are listed per row below; the column is **text** (different options per row), so
+validate the value yourself (fall back to the default and say so).
 
 | Setting | Values (default **bold**) | What Claude does |
 |---|---|---|
@@ -29,7 +29,7 @@ Add project-specific rows when useful (e.g. "Target platform build", "Art pass a
 
 ## Reading it
 - Read it each round right after "My status". Cache the values in `<board-root>/settings.json`
-  with a timestamp; use the cache if a Miro call fails.
+  with a timestamp; use the cache if the board cannot be read.
 - If a value changed since the last round, say so in one line ("Max workers is now 2 - I'll
   run 2 workers.").
 - A value in chat ("only 2 workers please") wins until the user changes the table; offer to

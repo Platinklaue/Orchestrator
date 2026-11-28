@@ -1,9 +1,12 @@
 # One round, start to finish
 
 ## 0. Before the round
-- Read `SLEEP_STATE.md` if it exists, the "My status" row, and the ideas inbox (1-2 Miro calls).
+- Read `SLEEP_STATE.md` if it exists, the "My status" row, and the ideas inbox: `$B round` (`local-board.md`).
+- `$B designs list`: act on answered design rounds (verdicts), then close them.
+- Merge `decision/*` branches from finished card chats that are not merged yet (`dialog-sessions.md`).
 - Process new ideas (see `review-cycle.md`), process answered review and design questions.
-- "Tasks for you": import every `Delivered` row from the drop folder (or its link/answer), set it
+- "Tasks for you": import every `Delivered` row - files from `<board-root>/uploads/<U-number>/` (the
+  "📎 Files in ..." line in Your result) or the drop folder, or its link/answer - set it
   to Done, move its card to Review; add new rows for anything only the user can provide.
 - Check usage against the last real `/usage` numbers (see `modes-and-sleep.md`).
 
@@ -28,7 +31,7 @@ avoid.
 ## 3. While they work
 - Do not poll. React to their reports; answer their messages with `SendMessage`.
 - Forward findings from your own playtest to the worker whose lane it is.
-- Prepare the Miro rows for the round (review questions, design rows) in a scratch script.
+- Prepare the board rows for the round (review questions, design rows) as board.py commands.
 
 ## 4. Merge (one worker at a time, as each reports)
 - `git merge --no-ff agent/<name> -m "Merge agent/<name>: T.. ..."`.
@@ -47,7 +50,8 @@ avoid.
 
 ## 6. Ship
 - Commit fixes (with the project's co-author trailer), `git push`, build the deliverable.
-- One batched Miro update (see `batch-sync.md`): cards, review rows, design rows, roadmap.
+- Update the board: check the outbox, `$B apply-outbox`, then review rows, design rows, design rounds
+  (the roadmap is drawn from the cards automatically).
 - Update `SLEEP_STATE.md` (the round snapshot) and report to the user in a few lines:
   what merged, test numbers, what is on the board for them, what runs next.
 - Then start the next round right away if the mode and the usage allow it.

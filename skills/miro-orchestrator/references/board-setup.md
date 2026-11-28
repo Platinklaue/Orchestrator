@@ -1,5 +1,8 @@
 # Board setup
 
+> **Legacy - Miro only.** The board now lives in the Orchestrator app (`local-board.md`); do not use this file
+> unless the user explicitly asks to work in Miro again.
+
 How to build (or repair) a project board with the same visual aid as the Dungeon_Game board.
 Before creating anything, call `canvas_get_canvas_composer_skill` once, and
 `canvas_load_format_skill` for each format you create (kanban, table, diagram/flowchart, frame,
@@ -109,11 +112,14 @@ or sound from a store, a licence answer, real-world research. One row per task, 
 | Your result | text | the user writes the file name, a link or the answer |
 | Card | text | related T-number |
 
-Instruction text above it: "Do the task, put the file into `<drop folder>` named after its ID,
-write the file name, link or answer into Your result and set Status to Delivered. Claude imports it
+Instruction text above it: "Do the task, drop the file(s) on the task's 📎 Files field in the app (or put
+them into `<drop folder>` named after its ID), write a link or answer into Your result if there is no file,
+and set Status to Delivered (dropping files does that automatically). Claude imports it
 next round and sets it to Done. Add your own rows too."
 Create a local **drop folder** outside the repo (e.g. `<Project>_drop/`) with a README saying the
-same. Each round read the table (filter `Status = Delivered`): import the file (right import
+same. Files dropped in the app land in `<board-root>/uploads/<U-number>/` and Your result gets a line
+`📎 Files in <that folder>: a.wav, b.png` (`board.py round` prints it). Each round read the table
+(filter `Status = Delivered`): copy the files from there (or the drop folder) to where the task says they go, import them (right import
 settings, wire it in, credits with source + licence), set the row to Done and the linked card to
 Review. Add a row whenever Claude needs something only the user can make - instead of asking in chat.
 

@@ -1,5 +1,8 @@
 # Batched board sync
 
+> **Legacy - Miro only.** The board now lives in the Orchestrator app (`local-board.md`); do not use this file
+> unless the user explicitly asks to work in Miro again.
+
 ## Shared board folder (outside the repo, visible to every worktree)
 ```
 <board-root>/            e.g. C:/Users/<you>/<Projects>/.<project>_board/
