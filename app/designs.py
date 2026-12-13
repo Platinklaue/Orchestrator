@@ -1,6 +1,6 @@
 """Design rounds: character/asset design options the user picks from in the app's "Designs" tab.
 
-Layout (inside a board root, e.g. C:/Users/<you>/Projects/.dungeon_game_board):
+Layout (inside a board root, e.g. C:/Users/<you>/Unity/.dungeon_game_board):
 
   designs/<round-id>/round.json      written by the project orchestrator (board.py designs add)
   designs/<round-id>/*.png           the option images (and an optional full sheet)

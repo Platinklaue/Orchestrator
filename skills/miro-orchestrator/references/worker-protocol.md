@@ -28,7 +28,9 @@ round teaches you something (add a numbered "hygiene" rule, never a long story).
    task: id, commit, test results, assumptions, things left for the user.
 10. **Worktree hygiene** (learned the hard way):
     - first command in a new worktree: `git lfs pull` (fresh worktrees hold LFS pointers);
-    - every heavy command inside the slot lock; one at a time; no long background chains;
+    - heavy tools only through the app's tool locks (`locks.py take heavy|light`, see `local-board.md`);
+      a worker that gets QUEUED reports it and continues without the tool - never a poll loop;
+      one at a time; no long background chains;
     - shared scratchpad: own sub-folder `scratchpad/<worker>/` only;
     - grep before adding a public class name (two lanes adding the same class broke a merge);
     - if the project has a code index (`code-index.md`), query it before opening big files;

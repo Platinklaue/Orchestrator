@@ -65,7 +65,10 @@ B="python <orchestrator-app>/board.py --root <board-root>"
    the user decides every design question (Claude parks them in the table and works on other
    cards). *AFK* = Claude tests and decides (reversibly, logged "Decided by Claude").
 5. **Claims are atomic `mkdir`s** in a shared claims folder (task `T25`, idea `IDEA-<id>`, new
-   number `TNUM-T73`, heavy-tool slots). Never delete another agent's claim.
+   number `TNUM-T73`). Never delete another agent's claim. Heavy tools (Unity runs, builds,
+   emulators) go through the app's **tool locks** with a queue: `locks.py take heavy|light`; on
+   QUEUED end your turn - the app sends "lock free" when it is your turn. Never poll for a lock
+   (`references/local-board.md`, Tool locks).
 6. **Verify before push.** Merge worker branches locally, run the full suites (and the playtest
    bot if any) on the merged tree, then push and build. A worker's green run is enough only when
    its branch tree equals the merged tree.
@@ -96,7 +99,7 @@ AFK is a *working* mode; soft and hard sleep are *stopping* modes (full table in
   ≤ 10 minutes, otherwise saves it as a WIP commit; verified work is merged; `SLEEP_STATE.md` is
   written; every program the session started (Unity, builds, servers) is saved and closed. Nothing is lost.
 - **"hard sleep" = "stop right now":** stop all workers and heavy programs at once, WIP-commit every
-  worktree, release slots, write `SLEEP_STATE.md`, merge nothing. Takes under a minute.
+  worktree, release locks (`locks.py release`, `leave`), write `SLEEP_STATE.md`, merge nothing. Takes under a minute.
 - **"good night" = "everyone wrap up, then turn the PC off":** usually sent by the app's 🌙 button; when
   typed here, tell every other session to soft-sleep, soft-sleep yourself, and shut down when all are
   done (`modes-and-sleep.md`).

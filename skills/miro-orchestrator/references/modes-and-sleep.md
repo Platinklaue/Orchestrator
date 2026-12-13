@@ -89,7 +89,7 @@ every session has confirmed. It is not a standing permission for later.
    <reason>'; otherwise the shutdown force-closes whatever is still open.
 3. **Go into soft sleep yourself** (section above): workers finish or WIP-commit, merge what is
    verified, write `SLEEP_STATE.md` with "good night" in the first line, release the heavy lock and
-   the tool slots.
+   the tool slots (`locks.py release heavy|light`) and leave the lock queues (`locks.py leave`).
 4. **Collect the replies.** Track each session as one of: done, cannot sleep, no answer.
    - Wait at most 20 minutes after the last message you sent. A session that went idle and is in
      the middle of nothing counts as done. A session that held the message for its user's approval
@@ -138,9 +138,10 @@ When the PC is back on, "wake up" works as usual from `SLEEP_STATE.md`.
   the status switch, resume the workers ...".
 
 ## Machine resources
-- Heavy tools (game engines, emulators): cap them machine-wide with slot locks
-  (`mkdir <claims-root>/<tool>-slot-1|2`, released by `trap ... EXIT`). Check whether a project
-  script already takes a slot itself before wrapping it (double-locking blocks both slots).
+- Heavy tools (game engines, emulators): only through the app's tool locks - `locks.py take heavy`
+  (one heavy job on the PC) or `take light` (slot pool); on QUEUED end your turn, the app sends
+  "lock free" when it is your turn (`local-board.md`, Tool locks). Never poll for a lock. Check
+  whether a project script already takes the folder itself: then use `locks.py ask`.
 - If Claude Code stops a background command for low memory, do not restart it on your own:
   report it, let orphaned processes finish, run heavy checks one at a time, and keep rounds to
   3 workers.

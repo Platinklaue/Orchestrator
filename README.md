@@ -35,7 +35,12 @@ http://127.0.0.1:8765. Each project has a board folder (`.<project>_board`) and 
   programs it started and soft-sleeps, then the PC shuts down).
 - **Usage guard** - reads the 5-hour and weekly limits from Claude Code's status line. At a threshold
   you choose (default 90 %) it puts every active session into a short soft sleep, and wakes them a few
-  minutes after the 5-hour window resets (not when the weekly limit is almost used up).
+  minutes after the 5-hour window resets. At a second threshold for the **weekly** limit (default 98 %) it
+  pauses them until the weekly reset.
+- **Tool locks** - a *heavy* lock (one heavy job on the PC at a time: test runs, builds, playtests) and
+  *light* slots (e.g. an extra Unity editor or an emulator), with a queue. A session that finds a lock busy
+  queues itself with `app/locks.py take <kind>` and ends its turn; when the lock is free the app reserves it
+  for the next session in the queue and sends it "lock free". No session polls or keeps a listener running.
 
 Sessions use `app/board.py` (a CLI) to read and write the board, so nobody edits the JSON by hand.
 

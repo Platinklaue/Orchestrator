@@ -1,7 +1,7 @@
 """Local project board - replaces the Miro board of the miro-orchestrator skill.
 
 One file per project: <board-root>/board.json (board-root = the existing shared board folder, e.g.
-C:/Users/<you>/Projects/.dungeon_game_board). It holds every table of the old Miro board with its
+C:/Users/<you>/Unity/.dungeon_game_board). It holds every table of the old Miro board with its
 columns, colour-coded select options and rows, plus the text frames (vision, systems, tutorial, ...).
 The roadmap is computed from the kanban cards, so it is always current.
 

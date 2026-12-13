@@ -19,8 +19,8 @@ Read the repo first (README, docs, plan, git remote). Then ask in ONE question s
 - Language for board texts and reports (default: the language the user writes in).
 
 ## Step 3 - Create the board
-The board folder sits **next to the repo**, named `.<repo folder>_board` (e.g. `C:/Users/<you>/Projects/.my_game_board`
-for `C:/Users/<you>/Projects/My_Game`); the app finds `.*_board` folders in `~/Unity` and `~/Side_Projects`
+The board folder sits **next to the repo**, named `.<repo folder>_board` (e.g. `C:/Users/<you>/Unity/.my_game_board`
+for `C:/Users/<you>/Unity/My_Game`); the app finds `.*_board` folders in `~/Unity` and `~/Side_Projects`
 and matches them to the repo by name.
 ```
 python <orchestrator-app>/board.py --root <board-root> init --name "<Project>" \

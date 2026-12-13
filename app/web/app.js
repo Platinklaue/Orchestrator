@@ -121,7 +121,7 @@ function renderSide() {
     }
   }
   // the 2.5 s poll redraws the sidebar; don't close an open usage setting under the user's finger
-  if (!$("#night").contains(document.activeElement) || document.activeElement === document.body) $("#night").innerHTML = usageHtml(ss?.usage) + n + `<div class="quit"><span class="linky" data-act="quit">Quit app</span></div>`;
+  if (!$("#night").contains(document.activeElement) || document.activeElement === document.body) $("#night").innerHTML = usageHtml(ss?.usage) + locksHtml(ss?.locks) + n + `<div class="quit"><span class="linky" data-act="quit">Quit app</span></div>`;
   // phone: top bar with a view menu and the night button
   const opts = [`<option value="sessions" ${S.view === "sessions" ? "selected" : ""}>Sessions (${active} open)</option>`]
     .concat(S.projects.map(p => {
@@ -657,6 +657,17 @@ document.addEventListener("click", async e => {
       if (!confirm(`Good night: every open session goes into soft sleep:\n${open.join(", ")}\n\nWhen all are done, the PC shuts down (2-minute cancel window).${ss.dry_run ? "\n\n(dry run: the PC will NOT shut down)" : ""}`)) return;
       toast((await api("/api/goodnight", {})).msg);
     } else if (act === "goodmorning") { toast((await api("/api/goodmorning", {})).msg === "ok" ? "Good morning - sessions are opening" : "Nothing to wake"); }
+    else if (act === "lock-drop") {
+      if (!confirm(`Remove ${ds.name} from the ${ds.kind} lock queue?`)) return;
+      toast((await api("/api/locks/drop", { kind: ds.kind, sid: ds.sid })).msg); await loadSessions(); renderSide();
+    } else if (act === "lock-free") {
+      if (!confirm(`Free this ${ds.kind} lock?
+
+${ds.owner}
+
+Only do this if that job is really over (stale lock): a running Unity job keeps running, but the next session may start one in parallel.`)) return;
+      toast((await api("/api/locks/free", { kind: ds.kind, path: ds.path })).msg); await loadSessions(); renderSide();
+    }
     else if (act === "usage-wake") { toast((await api("/api/usage/wake", {})).msg); await loadSessions(); renderSide(); }
     else if (act === "cancel-shutdown") { await api("/api/cancel-shutdown", {}); toast("Shutdown cancelled"); }
     else if (act === "import" || act === "import-url") {
@@ -996,7 +1007,7 @@ document.addEventListener("click", async e => {
 }, true);
 
 /* ---------------------------------------------------------------- usage (usage_status.py + usage_guard.py) */
-function usageColor(pct, u) { return pct >= (u?.usage_pause_pct || 90) ? "#e5484d" : pct >= 70 ? "#e3b21c" : "#2f9e6a"; }
+function usageColor(pct, u, lim) { return pct >= (lim || u?.usage_pause_pct || 90) ? "#e5484d" : pct >= 70 ? "#e3b21c" : "#2f9e6a"; }
 function usageHtml(u) {
   if (!u) return "";
   const w = (x, label) => {
@@ -1004,7 +1015,7 @@ function usageHtml(u) {
     const pct = Math.round(x.used_percentage);
     const reset = x.resets_at ? new Date(x.resets_at * 1000) : null;
     const rt = reset ? (label === "5h" ? reset.toTimeString().slice(0, 5) : reset.toLocaleDateString(undefined, { weekday: "short" }) + " " + reset.toTimeString().slice(0, 5)) : "";
-    return `<div class="urow"><span class="ul">${label}</span><span class="ubar"><span style="width:${Math.min(100, pct)}%;background:${usageColor(pct, u)}"></span>${label === "5h" ? `<i style="left:${u.usage_pause_pct}%"></i>` : ""}</span><b>${pct}%</b></div>
+    return `<div class="urow"><span class="ul">${label}</span><span class="ubar"><span style="width:${Math.min(100, pct)}%;background:${usageColor(pct, u, label === "5h" ? u.usage_pause_pct : u.usage_week_stop_pct)}"></span><i style="left:${label === "5h" ? u.usage_pause_pct : u.usage_week_stop_pct}%"></i></span><b>${pct}%</b></div>
       ${rt ? `<div class="ureset">resets ${esc(rt)}</div>` : ""}`;
   };
   const age = u.updated ? Math.round((Date.now() / 1000 - u.updated) / 60) : null;
@@ -1013,16 +1024,37 @@ function usageHtml(u) {
   if (u.paused) h += `<div class="unote paused">⏸ ${esc(u.note)}</div><button class="btn small" data-act="usage-wake">Wake them now</button>`;
   else if (u.note) h += `<div class="unote">${esc(u.note)}</div>`;
   h += `<div class="uset"><label><input type="checkbox" id="uauto" ${u.usage_auto_pause ? "checked" : ""}> Auto-pause at</label>
-    <select id="upct">${[75, 80, 85, 90, 95].map(v => `<option ${v === u.usage_pause_pct ? "selected" : ""}>${v}</option>`).join("")}</select>%</div></div>`;
+    <select id="upct">${[75, 80, 85, 90, 95].map(v => `<option ${v === u.usage_pause_pct ? "selected" : ""}>${v}</option>`).join("")}</select>%
+    · week at <select id="uwpct">${[90, 95, 97, 98, 99].map(v => `<option ${v === u.usage_week_stop_pct ? "selected" : ""}>${v}</option>`).join("")}</select>%</div></div>`;
   return h;
 }
 document.addEventListener("change", async e => {
-  if (e.target.id !== "uauto" && e.target.id !== "upct") return;
+  if (e.target.id !== "uauto" && e.target.id !== "upct" && e.target.id !== "uwpct") return;
   try {
-    await api("/api/usage/config", { usage_auto_pause: $("#uauto").checked, usage_pause_pct: Number($("#upct").value) });
+    await api("/api/usage/config", { usage_auto_pause: $("#uauto").checked, usage_pause_pct: Number($("#upct").value), usage_week_stop_pct: Number($("#uwpct").value) });
     await loadSessions(); renderSide(); toast("Saved");
   } catch (err) { toast(err.message, true); }
 });
+
+/* ---------------------------------------------------------------- tool locks (locks.py) */
+function locksHtml(L) {
+  if (!L || !L.locks) return "";
+  const ago = s => { const m = Math.round((Date.now() / 1000 - s) / 60); return m < 1 ? "now" : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
+  let h = `<div class="locks"><div class="uhead">Tool locks</div>`;
+  for (const [kind, k] of Object.entries(L.locks)) {
+    const held = k.slots.filter(s => s.held).length;
+    h += `<div class="lkind"><div class="lrow"><b>${esc(kind)}</b><span class="lslots">${k.slots.map(s => `<i class="${s.held ? "on" : ""}" title="${esc(s.held ? s.owner : "free")}"></i>`).join("")}</span><span class="muted">${held}/${k.slots.length}</span></div>`;
+    for (const s of k.slots.filter(s => s.held))
+      h += `<div class="lhold" title="${esc(s.path)}">🔒 ${esc(s.owner)} <span class="linky" data-act="lock-free" data-kind="${esc(kind)}" data-path="${esc(s.path)}" data-owner="${esc(s.owner)}">free</span></div>`;
+    for (const r of k.reserved)
+      h += `<div class="lres">⏳ reserved for ${esc(r.name)}${r.what ? " · " + esc(r.what) : ""} (${Math.max(0, Math.ceil(r.left_s / 60))} min)</div>`;
+    k.queue.forEach((e, i) => {
+      h += `<div class="lq">${i + 1}. ${esc(e.name)}${e.what ? " · " + esc(e.what) : ""} <span class="muted">${ago(e.at)}</span> <span class="linky" data-act="lock-drop" data-kind="${esc(kind)}" data-sid="${esc(e.sid)}" data-name="${esc(e.name)}">✕</span></div>`;
+    });
+    h += `</div>`;
+  }
+  return h + `</div>`;
+}
 
 /* ---------------------------------------------------------------- current version (builds.py) */
 function versionPanel() {

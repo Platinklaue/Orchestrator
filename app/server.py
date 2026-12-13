@@ -31,6 +31,7 @@ import uploads  # noqa: E402
 import gallery  # noqa: E402
 import builds  # noqa: E402
 import usage_guard  # noqa: E402
+import locks  # noqa: E402
 import projects  # noqa: E402
 from sessions_ctl import SessionControl  # noqa: E402
 
@@ -41,6 +42,7 @@ EDGE_PATHS = [r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
 
 SC: SessionControl | None = None
 GUARD: usage_guard.UsageGuard | None = None
+LOCKS: locks.LockKeeper | None = None
 JOBS: dict[str, dict] = {}
 
 
@@ -168,6 +170,10 @@ def api(method: str, path: str, q: dict, body: dict):
         return {"ok": True}
     if path == "/api/usage/config" and method == "POST":
         return GUARD.set_config(**{k: body.get(k) for k in usage_guard.DEFAULTS})
+    if path == "/api/locks/drop" and method == "POST":
+        return {"msg": LOCKS.drop(str(body["kind"]), str(body["sid"]))}
+    if path == "/api/locks/free" and method == "POST":
+        return {"msg": LOCKS.force_free(str(body["kind"]), str(body["path"]))}
     if path == "/api/usage/wake" and method == "POST":
         return {"msg": GUARD.wake_now()}
     if path == "/api/build/run" and method == "POST":
@@ -192,6 +198,7 @@ def api(method: str, path: str, q: dict, body: dict):
         for c in snap["cards"]:
             c["project"] = _project_for(c["cwd"], plist)
         snap["usage"] = GUARD.snapshot()
+        snap["locks"] = LOCKS.snapshot()
         return snap
     if path == "/api/session" and method == "POST":
         return {"msg": SC.action(body["id"], body["action"])}
@@ -386,6 +393,9 @@ def main():
     global GUARD
     GUARD = usage_guard.UsageGuard(SC)
     GUARD.start()
+    global LOCKS
+    LOCKS = locks.LockKeeper(SC)
+    LOCKS.start()
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     if "--no-window" in sys.argv:

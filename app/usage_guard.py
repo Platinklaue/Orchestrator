@@ -6,7 +6,8 @@ every time a terminal session gets a reply - i.e. whenever usage changes.
 
 At `usage_pause_pct` (default 90 %) the guard soft-sleeps every active session (like Good night, without the
 shutdown) and remembers them; `usage_wake_delay_min` after the window resets it sends them "wake up" (closed
-ones are reopened in a terminal). It does not wake them when the weekly limit is (almost) used up.
+ones are reopened in a terminal). The same happens at `usage_week_stop_pct` (default 98 %) of the weekly limit:
+the sessions are paused until the weekly reset. A 5-hour pause is not woken while the week is at that limit.
 UI-free (no web code here) so it can move into another host app later.
 """
 from __future__ import annotations
@@ -27,6 +28,11 @@ PAUSE_TEXT = ("Usage pause - sent by {tag}: the 5-hour usage limit is at {pct:.0
               "only what takes 5 minutes or less, WIP-commit the rest, write SLEEP_STATE.md (first line: 'usage "
               "pause'), then stop. Keep your programs open (no shutdown follows). The app sends you 'wake up' "
               "after the reset. Do not reply with SendMessage.")
+WEEK_PAUSE_TEXT = ("Usage pause - sent by {tag}: the WEEKLY usage limit is at {pct:.0f}% (resets {reset}). Please go "
+                   "into soft sleep now as the miro-orchestrator skill describes, but keep it short to save usage: "
+                   "finish only what takes 5 minutes or less, WIP-commit the rest, write SLEEP_STATE.md (first line: "
+                   "'usage pause'), then stop. Keep your programs open (no shutdown follows). The app sends you "
+                   "'wake up' after the weekly reset. Do not reply with SendMessage.")
 
 
 def _read(path, default):
@@ -104,6 +110,13 @@ class UsageGuard:
                 return
             if not c["usage_auto_pause"] or self.sc.goodnight_running or self.sc.shutdown_at:
                 return
+            wk = u.get("seven_day") or {}
+            wpct, wres = wk.get("used_percentage"), wk.get("resets_at")
+            if (wpct is not None and wres and wres > now and wpct >= c["usage_week_stop_pct"]
+                    and self.state.get("handled_week") != wres):
+                self.state["handled_week"] = wres     # once per week window (the user can wake them early)
+                self.pause(wpct, wres, week=True)
+                return
             pct, resets = fh.get("used_percentage"), fh.get("resets_at")
             if pct is None or not resets or resets <= now or pct < c["usage_pause_pct"]:
                 return
@@ -112,25 +125,27 @@ class UsageGuard:
             self.state["handled_window"] = resets
             self.pause(pct, resets)
 
-    def pause(self, pct: float, resets: float) -> str:
+    def pause(self, pct: float, resets: float, week: bool = False) -> str:
         self.sc.refresh()
         targets = [c for c in self.sc.cards if c.running and c.mode == "active"]
-        reset_txt = time.strftime("%H:%M", time.localtime(resets))
+        reset_txt = time.strftime("%a %H:%M" if week else "%H:%M", time.localtime(resets))
+        label = "Weekly usage" if week else "5h usage"
         if not targets:
-            self.state["note"] = f"5h usage at {pct:.0f}% - no active session to pause"
+            self.state["note"] = f"{label} at {pct:.0f}% - no active session to pause"
             self._save()
             return self.state["note"]
         names = [c.name for c in targets]
-        self.state["paused"] = {"at": time.time(), "pct": pct, "resets_at": resets,
+        self.state["paused"] = {"at": time.time(), "pct": pct, "resets_at": resets, "week": week,
                                 "sessions": [{"id": c.session_id, "name": c.name} for c in targets]}
-        self.state["note"] = f"Paused {len(names)} session(s) at {pct:.0f}% - wake-up after {reset_txt}"
+        self.state["note"] = f"{label} at {pct:.0f}%: paused {len(names)} session(s) - wake-up after {reset_txt}"
         self._save()
-        self.sc.log(f"Usage {pct:.0f}%: soft-sleeping {', '.join(names)} until {reset_txt}")
-        threading.Thread(target=self._send_pause, args=(targets, pct, reset_txt), daemon=True).start()
+        self.sc.log(f"{label} {pct:.0f}%: soft-sleeping {', '.join(names)} until {reset_txt}")
+        threading.Thread(target=self._send_pause, args=(targets, pct, reset_txt, week), daemon=True).start()
         return self.state["note"]
 
-    def _send_pause(self, targets, pct, reset_txt):
-        text = PAUSE_TEXT.format(tag="the user's Session Orchestrator app (automatic usage pause the user set up)", pct=pct, reset=reset_txt)
+    def _send_pause(self, targets, pct, reset_txt, week=False):
+        text = (WEEK_PAUSE_TEXT if week else PAUSE_TEXT).format(
+            tag="the user's Session Orchestrator app (automatic usage pause the user set up)", pct=pct, reset=reset_txt)
         res = core.relay([c.name for c in targets], "usage pause", self.sc.cfg, text=text)
         with self.sc.lock:
             for c in targets:
@@ -149,6 +164,7 @@ class UsageGuard:
             self.state["note"] = f"Weekly limit at {wk_pct:.0f}% - sessions stay asleep (week resets {when})"
             # try again after the weekly reset
             paused["resets_at"] = wk["resets_at"]
+            paused["week"] = True
             self._save()
             return
         self.state["paused"] = None
@@ -165,13 +181,14 @@ class UsageGuard:
                 woke.append(s["name"])     # closed meanwhile: reopened in a terminal with "wake up"
         if running:
             woke += [c.name for c in running]
-            threading.Thread(target=self._send_wake, args=(running,), daemon=True).start()
+            threading.Thread(target=self._send_wake, args=(running, paused.get("week")), daemon=True).start()
         self.state["note"] = f"Usage reset - woke {', '.join(woke) or 'no session'} at {time.strftime('%H:%M')}"
         self._save()
         self.sc.log(self.state["note"])
 
-    def _send_wake(self, cards):
-        text = ("wake up - sent by the user's Session Orchestrator app (automatic: the 5-hour usage limit has "
+    def _send_wake(self, cards, week=False):
+        text = ("wake up - sent by the user's Session Orchestrator app (automatic: the "
+                + ("weekly" if week else "5-hour") + " usage limit has "
                 "reset). Please wake up as the miro-orchestrator skill describes (read SLEEP_STATE.md, the status "
                 "and settings, resume the saved workers, continue).")
         res = core.relay([c.name for c in cards], "wake up", self.sc.cfg, text=text)

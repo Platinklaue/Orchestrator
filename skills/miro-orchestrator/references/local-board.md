@@ -94,3 +94,29 @@ Delivered and Your result gets `📎 Files in <folder>: ...` (`$B round` prints 
 ## Chat answer buttons
 In card chats, end a question with a ```choices``` JSON block (question, options with id+label, recommended,
 why) - the app shows one button per option plus a "Claude's recommendation" button (see chats.py).
+
+## Tool locks: heavy and light, with a queue (never poll)
+The app keeps two machine-wide locks for all sessions and projects:
+- **heavy** - one heavy job on the whole PC (Unity test runs, batchmode, builds, playtests);
+  folder `C:/Users/<you>/Side_Projects/.heavy_lock`.
+- **light** - a pool of 2 slots for lighter tool instances (an extra Unity editor, an emulator);
+  folders `C:/Users/<you>/Unity/.unity_shared_slots/slot-1|2`.
+
+```
+L="python <orchestrator-app>/locks.py"
+$L take heavy --what "PlayMode tests T73"   # TAKEN -> run the job, then:  $L release heavy
+                                            # QUEUED -> stop waiting (see below)
+$L ask heavy --what "full verify"           # your script creates the lock folder itself: only reserve
+$L leave heavy                              # no longer needed (leave the queue / drop a reservation)
+$L status
+```
+- `take`/`ask` return at once. On **QUEUED do not wait, sleep-loop or start a background poller**:
+  note the job in your plan, end your turn or work on something that needs no lock. The app sends
+  you **"lock free: heavy"** (or light) when it is your turn and keeps the slot reserved for you for
+  15 minutes. Then run `take` again (answers TAKEN) or start your script, and release right after
+  the job. A reservation you do not use passes to the next session.
+- Never remove a lock folder you did not take; the user can free a stale one in the app.
+- Scripts that still `mkdir` the folder and poll every 30 s keep working, but call them only after
+  `ask` answered FREE (or after the "lock free" message), so they never sit in a poll loop.
+- Going to sleep: release what you hold and `leave` the queues; after waking, `take` again for jobs
+  that are still pending. A session that is asleep or closed when its turn comes is skipped.

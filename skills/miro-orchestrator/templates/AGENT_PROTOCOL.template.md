@@ -53,9 +53,10 @@ results, assumptions, things left for the user.
 
 ## 7. Worktree hygiene
 - First command: `git lfs pull` (if the repo uses LFS).
-- Heavy tools only inside the slot lock, one at a time:
-  `C=<CLAIMS_ROOT>; S=; until { mkdir $C/<tool>-slot-1 2>/dev/null && S=1; } || { mkdir $C/<tool>-slot-2 2>/dev/null && S=2; }; do sleep 30; done; trap "rmdir $C/<tool>-slot-$S" EXIT; <command>`
-  (scripts that take a slot themselves must not be wrapped).
+- Heavy tools only through the Orchestrator app's tool locks, one at a time:
+  `python <orchestrator-app>/locks.py take heavy --what "<job>"` -> TAKEN: run it, then `release heavy`;
+  QUEUED: do not wait or poll - report it / end the turn; the app messages "lock free: heavy" when it is
+  your turn. Scripts that create the lock folder themselves: `locks.py ask heavy` first.
 - Scratch files only under `scratchpad/<worker>/`.
 - Grep before adding a public class/module name.
 - Revert re-serialisation noise in generated files you did not mean to change.
