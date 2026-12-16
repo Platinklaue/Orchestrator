@@ -1,6 +1,6 @@
 ---
 name: miro-orchestrator
-description: Run a software project from its board in the Orchestrator desktop app (formerly a Miro board; Miro is no longer used) with Claude as orchestrator and parallel worker subagents in git worktrees - kanban with progress bars, ideas inbox, playtest review questions, design-question table, a Designs tab for picking visual options (finished / rework / merge), in-app chats for cards that need the user (desktop, phone and laptop), a Claude Session Settings table (max workers etc.), a milestone roadmap and a "My status" switch (Present / Reachable - on the move / AFK) plus soft-sleep, hard-sleep and good-night modes (good night = every session soft-sleeps, then the PC shuts down). Includes first-run setup that creates the project's board in the app. Use when the user wants to set up a project board, run autonomous worker rounds against one, process an ideas inbox, run a playtest/review cycle or a design round, or says AFK, soft sleep, hard sleep, good night, "wake up", or asks how the board or its modes work.
+description: Run a software project from its board in the Orchestrator desktop app (formerly a Miro board; Miro is no longer used) with Claude as orchestrator and parallel worker subagents in git worktrees - kanban with progress bars, ideas inbox, playtest review questions, design-question table, a Designs tab for picking visual options (finished / rework / merge), in-app chats for cards that need the user (desktop, phone and laptop), a Claude Session Settings table (max workers etc.), a milestone roadmap and a "My status" switch (Present / Reachable - on the move / AFK) plus soft-sleep, hard-sleep and good-night modes (good night = every session hard-sleeps, then the PC shuts down). Includes first-run setup that creates the project's board in the app. Use when the user wants to set up a project board, run autonomous worker rounds against one, process an ideas inbox, run a playtest/review cycle or a design round, or says AFK, soft sleep, hard sleep, good night, "wake up", or asks how the board or its modes work.
 ---
 
 # Orchestrator loop (board in the Orchestrator app)
@@ -101,7 +101,7 @@ AFK is a *working* mode; soft and hard sleep are *stopping* modes (full table in
 - **"hard sleep" = "stop right now":** stop all workers and heavy programs at once, WIP-commit every
   worktree, release locks (`locks.py release`, `leave`), write `SLEEP_STATE.md`, merge nothing. Takes under a minute.
 - **"good night" = "everyone wrap up, then turn the PC off":** usually sent by the app's 🌙 button; when
-  typed here, tell every other session to soft-sleep, soft-sleep yourself, and shut down when all are
+  typed here, tell every other session to hard-sleep, hard-sleep yourself, and shut down when all are
   done (`modes-and-sleep.md`).
 - **"wake up":** read `SLEEP_STATE.md`, the status and settings, resume each saved worker where it
   stopped, then continue the round loop.

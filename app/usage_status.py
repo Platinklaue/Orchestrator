@@ -38,6 +38,18 @@ def main():
     if rec:
         rec.update(updated=time.time(), session_id=data.get("session_id"), cwd=data.get("cwd"))
         try:
+            # An idle session redraws with old numbers: never replace newer ones (the app also polls /usage).
+            try:
+                with open(OUT, encoding="utf-8") as f:
+                    old = json.load(f)
+            except (OSError, ValueError):
+                old = {}
+            for key in ("five_hour", "seven_day"):
+                o, n = old.get(key) or {}, rec.get(key) or {}
+                o_res, n_res = o.get("resets_at") or 0, n.get("resets_at") or 0
+                if o and (not n or o_res > n_res + 600 or (abs(o_res - n_res) <= 600 and
+                          (o.get("used_percentage") or 0) > (n.get("used_percentage") or 0))):
+                    rec[key] = o
             os.makedirs(os.path.dirname(OUT), exist_ok=True)
             tmp = f"{OUT}.{os.getpid()}.tmp"
             with open(tmp, "w", encoding="utf-8") as f:

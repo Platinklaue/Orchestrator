@@ -35,8 +35,8 @@ class SessionControl:
             live = core.read_live_sessions()
             self.cards = core.sync(self.state, live)
             self.state.save()
-            if self.shutdown_at and time.time() > self.shutdown_at + 30:
-                self.shutdown_at = None
+            if self.shutdown_at and not self.goodnight_running and time.time() > self.shutdown_at + 30:
+                self.shutdown_at = None     # during Good night the watchdog handles this
 
     def snapshot(self) -> dict:
         self.refresh()
@@ -214,79 +214,159 @@ class SessionControl:
             return "already running"
         if not any(c.running for c in self.cards):
             return "no open session"
-        self.goodnight_running = True
-        threading.Thread(target=self._goodnight, daemon=True).start()
-        return "started"
-
-    def _goodnight(self):
-        try:
-            self._goodnight_inner()
-        finally:
-            self.goodnight_running = False
-
-    def _goodnight_inner(self):
         running = [c for c in self.cards if c.running]
         with self.lock:
             self.state.goodnight = [{"sessionId": c.session_id, "name": c.name, "cwd": c.cwd} for c in running]
             self.state.save()
-        targets = [c for c in running if c.mode == "active"]
-        sent_at = time.time()
+            self._gn_targets = [c for c in running if c.mode == "active"]
+            self._gn_pending = {c.session_id: c.name for c in self._gn_targets}   # not asleep yet
+            self._gn_reached = set()
+            self._gn_started = time.time()
+            self.gn_stop = threading.Event()
+            self.goodnight_running = True
+        threading.Thread(target=self._goodnight_watch, args=(self.gn_stop,), daemon=True).start()
+        threading.Thread(target=self._goodnight_run, args=(self.gn_stop,), daemon=True).start()
+        return "started"
+
+    # Two threads: _goodnight_run sends the hard sleep and starts the shutdown timer once every session is
+    # done; _goodnight_watch checks every goodnight_check_min and, after goodnight_wait_min, starts the timer
+    # no matter what went wrong. Only the user stops it (gn_stop: the Stop / Cancel button, or `shutdown /a`).
+    def _goodnight_run(self, stop: threading.Event):
+        try:
+            self._goodnight_inner(stop)
+        except Exception as e:  # noqa: BLE001 - the watchdog still shuts the PC down
+            self.log(f"Good night: error - {e}")
+
+    def _goodnight_inner(self, stop: threading.Event):
+        targets, sent_at = self._gn_targets, self._gn_started
         if targets:
-            self.log(f"Good night: sending soft sleep to {len(targets)} session(s)…")
+            self.log(f"Good night: sending hard sleep to {len(targets)} session(s)…")
             for c in targets:
-                self.busy[c.session_id] = "good night: soft sleep…"
-            res = core.relay([c.name for c in targets], "good night", self.cfg)
-            failed = {n: r for n, r in res.items() if r != "ok"}
-            with self.lock:
-                for c in targets:
-                    self.state.known[c.session_id]["sleep"] = "soft"
-                self.state.save()
-            if failed:
-                self._abort(targets, "could not reach " + "; ".join(f"{n} ({r})" for n, r in failed.items()))
-                return
-        deadline = sent_at + self.cfg["goodnight_wait_min"] * 60
-        pending = {c.session_id: c.name for c in targets}
-        while pending and time.time() < deadline:
-            time.sleep(5)
+                self.busy[c.session_id] = "good night: hard sleep…"
+            self._gn_send(targets)
+        announced = set()
+        while not stop.is_set():
             live = core.read_live_sessions()
-            for sid, name in list(pending.items()):
+            for c in targets:
+                sid = c.session_id
+                if sid not in self._gn_pending:
+                    continue
                 reason = core.said_cannot_sleep(sid, sent_at)
                 if reason:
-                    self._abort(targets, f"{name} cannot sleep: {reason}")
-                    return
+                    if sid not in announced:
+                        announced.add(sid)
+                        self.log(f"Good night: {c.name} cannot sleep: {reason}. {self._gn_deadline_txt()}")
+                    continue
                 row = live.get(sid)
-                done = row is None or (row.get("statusUpdatedAt", 0) / 1000 > sent_at and row.get("status") == "idle"
+                done = row is None or (sid in self._gn_reached and row.get("status") == "idle"
+                                       and row.get("statusUpdatedAt", 0) / 1000 > sent_at
                                        and time.time() - sent_at > 20)
                 if done:
-                    pending.pop(sid)
-                    self.busy[sid] = "soft sleep done ✓"
-                    self.log(f"Good night: {name} is done ({len(pending)} left)")
-        if pending:
-            self._abort(targets, f"no answer within {self.cfg['goodnight_wait_min']} min from " + ", ".join(pending.values()))
-            return
-        # Every session reported soft sleep and none named a program to wait for ('cannot sleep'),
-        # so the PC shuts down whatever is still open (forced). Open heavy programs are only logged.
-        heavy = core.heavy_running(self.cfg)
-        if heavy:
-            self.log("Good night: still open, will be closed by the shutdown: " + ", ".join(heavy))
-        for c in targets:
-            self.busy.pop(c.session_id, None)
-        r = core.shutdown_pc(self.cfg)
-        if r == "ok":
-            self.shutdown_at = time.time() + self.cfg["shutdown_delay_s"]
-            self.log("All sessions sleep. The PC shuts down in 2 minutes - Cancel shutdown stops it.")
-        else:
-            self.log(f"All sessions sleep. Shutdown: {r}")
+                    self._gn_pending.pop(sid, None)
+                    self.busy[sid] = "hard sleep done ✓"
+                    self.log(f"Good night: {c.name} is done ({len(self._gn_pending)} left)")
+            if not self._gn_pending:
+                self._start_shutdown(stop, "All sessions sleep.")
+                return
+            stop.wait(5)
 
-    def _abort(self, targets, why: str):
-        for c in targets:
-            self.busy.pop(c.session_id, None)
-        self.log(f"Good night: no shutdown - {why}. Every other session stays in soft sleep.")
+    def _gn_deadline_txt(self) -> str:
+        at = time.strftime("%H:%M", time.localtime(self._gn_started + self.cfg["goodnight_wait_min"] * 60))
+        return f"The PC shuts down at {at} anyway unless you stop it"
+
+    def _gn_send(self, targets):
+        res = core.relay([c.name for c in targets], "good night", self.cfg)
+        with self.lock:
+            for c in targets:
+                if res.get(c.name) == "ok":
+                    self._gn_reached.add(c.session_id)
+                    if c.session_id in self.state.known:
+                        self.state.known[c.session_id]["sleep"] = "hard"
+            self.state.save()
+        failed = [f"{n} ({r})" for n, r in res.items() if r != "ok"]
+        if failed:
+            self.log("Good night: could not reach " + "; ".join(failed) + f". {self._gn_deadline_txt()}")
+
+    def _start_shutdown(self, stop: threading.Event, why: str) -> bool:
+        """Start the 2-minute shutdown timer once. False = it did not start (the watchdog tries again)."""
+        with self.lock:
+            if stop.is_set() or self.shutdown_at:
+                return True
+            heavy = core.heavy_running(self.cfg)
+            if heavy:
+                self.log("Good night: still open, will be closed by the shutdown: " + ", ".join(heavy))
+            r = core.shutdown_pc(self.cfg)
+            if r == "ok" or "1190" in r:    # 1190: a shutdown is already scheduled
+                self.shutdown_at = time.time() + self.cfg["shutdown_delay_s"]
+                self.log(f"{why} The PC shuts down in {round(self.cfg['shutdown_delay_s'] / 60)} minutes"
+                         " - Cancel shutdown stops it.")
+                return True
+            self.log(f"{why} Shutdown: {r}")
+            if self.cfg.get("dry_run"):
+                self._gn_finish(stop)
+                return True
+            return False
+
+    def _goodnight_watch(self, stop: threading.Event):
+        step, limit = self.cfg["goodnight_check_min"] * 60, self.cfg["goodnight_wait_min"] * 60
+        next_check, timer_at = self._gn_started + min(step, limit), None
+        while not stop.wait(1):
+            now = time.time()
+            timer_at = self.shutdown_at or timer_at
+            if timer_at:
+                if now < timer_at + 60:
+                    continue
+                # the timer ran out but the PC is still on: stopped outside the app, or the shutdown failed
+                if core.shutdown_aborted_since(self._gn_started):
+                    self.log("Good night: the shutdown was cancelled outside the app.")
+                    self._gn_finish(stop)
+                    return
+                self.log("Good night: the timer ran out but the PC is still on - trying again.")
+                with self.lock:
+                    self.shutdown_at = None
+                timer_at, next_check = None, now
+            if now < next_check:
+                continue
+            try:
+                if now - self._gn_started >= limit:
+                    next_check = now + 60      # if the command fails: again every minute
+                    awake = ", ".join(self._gn_pending.values())
+                    self._start_shutdown(stop, f"Good night: {self.cfg['goodnight_wait_min']} minutes are over"
+                                         + (f", not asleep: {awake}." if awake else "."))
+                else:
+                    next_check = min(next_check + step, self._gn_started + limit)
+                    awake = ", ".join(self._gn_pending.values())
+                    if not awake:
+                        self._start_shutdown(stop, "All sessions sleep.")
+                        continue
+                    self.log(f"Good night check: not asleep yet: {awake}. {self._gn_deadline_txt()}")
+                    missed = [c for c in self._gn_targets
+                              if c.session_id in self._gn_pending and c.session_id not in self._gn_reached]
+                    if missed:   # never got the message: send it once more, without blocking the watchdog
+                        threading.Thread(target=self._gn_send, args=(missed,), daemon=True).start()
+            except Exception as e:  # noqa: BLE001 - the watchdog must survive
+                self.log(f"Good night check: {e}")
+
+    def _gn_finish(self, stop: threading.Event):
+        stop.set()
+        with self.lock:
+            for c in self._gn_targets:
+                self.busy.pop(c.session_id, None)
+            self.shutdown_at = None
+            self.goodnight_running = False
 
     def cancel_shutdown(self) -> str:
-        r = core.cancel_shutdown()
-        self.shutdown_at = None
-        self.log("Shutdown cancelled." if r == "ok" else f"Cancel shutdown: {r}")
+        """The user's stop: ends the timer, or a Good night whose timer has not started yet."""
+        with self.lock:
+            had_timer, running = self.shutdown_at is not None, self.goodnight_running
+            if running:
+                self._gn_finish(self.gn_stop)
+            r = "ok" if running and not had_timer else core.cancel_shutdown()
+            self.shutdown_at = None
+        if running and not had_timer:
+            self.log("Good night stopped - the PC stays on. Sessions that got the message stay in hard sleep.")
+        else:
+            self.log("Shutdown cancelled." if r == "ok" else f"Cancel shutdown: {r}")
         return r
 
     def goodmorning(self) -> str:

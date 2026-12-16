@@ -110,10 +110,12 @@ function renderSide() {
       n = `<button class="bigbtn night" disabled>Shutting down in ${ss.shutdown_in}s</button>
            <button class="cancel" data-act="cancel-shutdown">Cancel shutdown</button>`;
     } else if (ss.goodnight_running) {
-      n = `<button class="bigbtn night" disabled><span class="spin"></span> Good night…</button>`;
+      n = `<button class="bigbtn night" disabled><span class="spin"></span> Good night…</button>
+           <button class="cancel" data-act="cancel-shutdown">Stop Good night</button>
+           <div class="nightnote">The PC turns off when all sessions sleep, at the latest 20 minutes after the start.</div>`;
     } else if (ss.any_open) {
       n = `<button class="bigbtn night" data-act="goodnight">🌙 Good night</button>
-           <div class="nightnote">Soft-sleeps every session, then turns the PC off${ss.dry_run ? " (dry run: no shutdown)" : ""}.</div>`;
+           <div class="nightnote">Hard-sleeps every session, then turns the PC off${ss.dry_run ? " (dry run: no shutdown)" : ""}.</div>`;
     } else {
       const k = ss.goodnight_saved.length;
       n = `<button class="bigbtn morning" data-act="goodmorning" ${k ? "" : "disabled"}>☀ Good morning${k ? ` (${k})` : ""}</button>
@@ -131,7 +133,7 @@ function renderSide() {
   let mb = "";
   if (ss) {
     if (ss.shutdown_in != null) mb = `<button class="mbtn bad" data-act="cancel-shutdown">Cancel shutdown (${ss.shutdown_in}s)</button>`;
-    else if (ss.goodnight_running) mb = `<button class="mbtn" disabled><span class="spin"></span></button>`;
+    else if (ss.goodnight_running) mb = `<button class="mbtn bad" data-act="cancel-shutdown"><span class="spin"></span> Stop</button>`;
     else if (ss.any_open) mb = `<button class="mbtn night" data-act="goodnight">🌙</button>`;
     else mb = `<button class="mbtn morning" data-act="goodmorning" ${ss.goodnight_saved.length ? "" : "disabled"}>☀</button>`;
   }
@@ -654,7 +656,7 @@ document.addEventListener("click", async e => {
   try {
     if (act === "goodnight") {
       const ss = S.sessions, open = ss.cards.filter(c => c.running).map(c => c.name);
-      if (!confirm(`Good night: every open session goes into soft sleep:\n${open.join(", ")}\n\nWhen all are done, the PC shuts down (2-minute cancel window).${ss.dry_run ? "\n\n(dry run: the PC will NOT shut down)" : ""}`)) return;
+      if (!confirm(`Good night: every open session goes into hard sleep (stops right now, WIP commits, nothing merged):\n${open.join(", ")}\n\nWhen all are done, the PC shuts down (2-minute cancel window).\nAfter 20 minutes it shuts down anyway, even if a session is not asleep. Only you can stop it.${ss.dry_run ? "\n\n(dry run: the PC will NOT shut down)" : ""}`)) return;
       toast((await api("/api/goodnight", {})).msg);
     } else if (act === "goodmorning") { toast((await api("/api/goodmorning", {})).msg === "ok" ? "Good morning - sessions are opening" : "Nothing to wake"); }
     else if (act === "lock-drop") {
@@ -669,7 +671,7 @@ Only do this if that job is really over (stale lock): a running Unity job keeps 
       toast((await api("/api/locks/free", { kind: ds.kind, path: ds.path })).msg); await loadSessions(); renderSide();
     }
     else if (act === "usage-wake") { toast((await api("/api/usage/wake", {})).msg); await loadSessions(); renderSide(); }
-    else if (act === "cancel-shutdown") { await api("/api/cancel-shutdown", {}); toast("Shutdown cancelled"); }
+    else if (act === "cancel-shutdown") { await api("/api/cancel-shutdown", {}); toast("Stopped - the PC stays on"); await loadSessions(); renderSide(); }
     else if (act === "import" || act === "import-url") {
       if (act === "import" && !confirm("Re-import from Miro replaces this preview with the current Miro board (a backup of board.json is kept). Continue?")) return;
       await api("/api/import", { p: p.id, miro_url: $("#miroUrl")?.value || "" });

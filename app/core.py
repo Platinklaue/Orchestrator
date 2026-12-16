@@ -30,6 +30,7 @@ DEFAULT_CONFIG = {
     "relay_model": "haiku",
     "relay_timeout_s": 180,
     "goodnight_wait_min": 20,          # skill: wait at most 20 minutes for every session
+    "goodnight_check_min": 10,         # watchdog: check every 10 min; after goodnight_wait_min shut down anyway
     "shutdown_delay_s": 120,           # skill: 2-minute cancel window
     "heavy_processes": ["Unity.exe", "UnityHub.exe", "Unity Hub.exe"],
     "dry_run": False,                  # true = never actually shut the PC down
@@ -207,9 +208,9 @@ MESSAGES = {
                    "Miro calls: read and write the board with board.py as described in the miro-orchestrator "
                    "skill's references/local-board.md (start each round with `board.py round`, apply worker "
                    "outbox files with `board.py apply-outbox`). Finish your current step first. No reply needed.",
-    "good night":"Good night from {tag}: please go into soft sleep now, the PC shuts down after every "
-                  "session is done. Finish only what takes 10 minutes or less, WIP-commit the rest, save "
-                  "your state file (SLEEP_STATE.md), release your locks, then close every program you started "
+    "good night":"Good night from {tag}: please go into hard sleep now, the PC shuts down after every "
+                  "session is done. Stop all workers at once, finish nothing first, WIP-commit every worktree, "
+                  "merge nothing, save your state file (SLEEP_STATE.md), release your locks, then close every program you started "
                   "or used in this session so the PC can shut down: save first (Unity: save scenes and the "
                   "project), then close the Unity editor and Unity Hub, game builds and players, emulators, "
                   "dev servers, watchers, Gradle/Node processes, test browsers and extra terminal windows you opened (not your own). Check "
@@ -217,7 +218,8 @@ MESSAGES = {
                   "for themselves. Once every session is done the PC shuts down and force-closes whatever "
                   "is still open, so if a program must not be closed (unsaved work, a running build or "
                   "export), name it. Then stop. If you cannot sleep or the PC must wait for a program, end your final message with the line "
-                  "'cannot sleep: <reason or program to wait for>' - the app looks for it and will not shut down. Do not reply "
+                  "'cannot sleep: <reason or program to wait for>' - the app shows it to the user and waits, but 20 "
+                  "minutes after Good night started the PC shuts down anyway, so save everything before that. Do not reply "
                   "with SendMessage: the relay that sent this has already exited, and the app sees you are "
                   "done when you go idle.",
 }
@@ -366,9 +368,21 @@ def shutdown_pc(cfg: dict) -> str:
     if cfg.get("dry_run"):
         return "dry run: shutdown skipped"
     r = subprocess.run(["shutdown", "/s", "/f", "/t", str(cfg["shutdown_delay_s"]), "/c",
-                        "Good night: all Claude sessions are in soft sleep"],
+                        "Good night: all Claude sessions are asleep"],
                        capture_output=True, text=True, creationflags=CREATE_NO_WINDOW)
     return "ok" if r.returncode == 0 else (r.stderr or r.stdout).strip()
+
+
+def shutdown_aborted_since(epoch: float) -> bool:
+    """True if a scheduled shutdown was aborted (`shutdown /a`, System log event 1075) since `epoch`."""
+    ms = int((time.time() - epoch) * 1000)
+    q = f"*[System[Provider[@Name='User32'] and (EventID=1075) and TimeCreated[timediff(@SystemTime) <= {ms}]]]"
+    try:
+        r = subprocess.run(["wevtutil", "qe", "System", "/q:" + q, "/c:1", "/f:text"], capture_output=True,
+                           text=True, errors="replace", timeout=20, creationflags=CREATE_NO_WINDOW)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return "1075" in (r.stdout or "")
 
 
 def cancel_shutdown() -> str:

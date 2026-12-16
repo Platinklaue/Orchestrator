@@ -32,11 +32,13 @@ http://127.0.0.1:8765. Each project has a board folder (`.<project>_board`) and 
   "go back to the sprite from #12".
 - **Sessions** - your open Claude Code sessions with their mode, and the words you can send them:
   **AFK**, **soft sleep**, **hard sleep**, **wake up** and **Good night** (every session saves, closes the
-  programs it started and soft-sleeps, then the PC shuts down).
-- **Usage guard** - reads the 5-hour and weekly limits from Claude Code's status line. At a threshold
-  you choose (default 90 %) it puts every active session into a short soft sleep, and wakes them a few
+  programs it started and hard-sleeps, then the PC shuts down; after 20 minutes it shuts down anyway
+  unless you stop it).
+- **Usage guard** - reads the 5-hour and weekly limits from Claude Code's status line and asks
+  `/usage` itself (0 tokens; every minute near the limit). At a threshold you choose (default 90 %) it puts
+  every active session into hard sleep, and wakes them a few
   minutes after the 5-hour window resets. At a second threshold for the **weekly** limit (default 98 %) it
-  pauses them until the weekly reset.
+  soft-sleeps them until the weekly reset.
 - **Tool locks** - a *heavy* lock (one heavy job on the PC at a time: test runs, builds, playtests) and
   *light* slots (e.g. an extra Unity editor or an emulator), with a queue. A session that finds a lock busy
   queues itself with `app/locks.py take <kind>` and ends its turn; when the lock is free the app reserves it

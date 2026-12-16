@@ -2,18 +2,21 @@
 
 Source of the numbers: usage_status.py (the Claude Code status line) writes
 %APPDATA%/SessionOrchestrator/usage.json with rate_limits.five_hour / seven_day {used_percentage, resets_at}
-every time a terminal session gets a reply - i.e. whenever usage changes.
+every time a terminal session gets a reply. Long turns and background workers do not trigger that, so the guard also
+asks itself: poll() runs `/usage` through headless claude (a local command, 0 tokens), more often the closer the
+5-hour window is to the pause (POLL_STEPS).
 
-At `usage_pause_pct` (default 90 %) the guard soft-sleeps every active session (like Good night, without the
-shutdown) and remembers them; `usage_wake_delay_min` after the window resets it sends them "wake up" (closed
-ones are reopened in a terminal). The same happens at `usage_week_stop_pct` (default 98 %) of the weekly limit:
-the sessions are paused until the weekly reset. A 5-hour pause is not woken while the week is at that limit.
+At `usage_pause_pct` (default 90 %) the guard hard-sleeps every active session (no shutdown) and remembers them; `usage_wake_delay_min` after the window resets it sends them "wake up" (closed
+ones are reopened in a terminal). At `usage_week_stop_pct` (default 98 %) of the weekly limit
+the sessions are soft-slept until the weekly reset. A 5-hour pause is not woken while the week is at that limit.
 UI-free (no web code here) so it can move into another host app later.
 """
 from __future__ import annotations
 
 import json
 import os
+import re
+import subprocess
 import threading
 import time
 
@@ -24,10 +27,12 @@ STATE_FILE = os.path.join(core.APP_DIR, "usage_guard.json")
 DEFAULTS = {"usage_auto_pause": True, "usage_pause_pct": 90, "usage_wake_delay_min": 3, "usage_week_stop_pct": 98}
 
 PAUSE_TEXT = ("Usage pause - sent by {tag}: the 5-hour usage limit is at {pct:.0f}% (resets {reset}). Please go "
-              "into soft sleep now as the miro-orchestrator skill describes, but keep it short to save usage: finish "
-              "only what takes 5 minutes or less, WIP-commit the rest, write SLEEP_STATE.md (first line: 'usage "
-              "pause'), then stop. Keep your programs open (no shutdown follows). The app sends you 'wake up' "
+              "into hard sleep now as the miro-orchestrator skill describes: stop all workers at once, finish "
+              "nothing first, WIP-commit every worktree, merge nothing, release your locks, write SLEEP_STATE.md "
+              "(first line: 'usage pause'), then stop. No shutdown follows. The app sends you 'wake up' "
               "after the reset. Do not reply with SendMessage.")
+# (points below the pause threshold, seconds between checks)
+POLL_STEPS = ((10, 60), (25, 120), (1000, 300))
 WEEK_PAUSE_TEXT = ("Usage pause - sent by {tag}: the WEEKLY usage limit is at {pct:.0f}% (resets {reset}). Please go "
                    "into soft sleep now as the miro-orchestrator skill describes, but keep it short to save usage: "
                    "finish only what takes 5 minutes or less, WIP-commit the rest, write SLEEP_STATE.md (first line: "
@@ -61,6 +66,58 @@ def read_usage() -> dict:
     return u
 
 
+def _reset_epoch(text: str, now: float) -> float | None:
+    """'Dec 16, 10:30pm' / 'Dec 20, 11pm' / '10:30pm' (local time) -> unix seconds."""
+    m = re.search(r"(?:([A-Z][a-z]{2}) (\d{1,2}),? (?:at )?)?(\d{1,2})(?::(\d\d))?\s*([ap]m)", text)
+    if not m:
+        return None
+    mon, day, hour, minute, ap = m.groups()
+    t = time.localtime(now)
+    hour = int(hour) % 12 + (12 if ap == "pm" else 0)
+    months = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
+    if mon and mon not in months:
+        return None
+    month, day = (months.index(mon) + 1, int(day)) if mon else (t.tm_mon, t.tm_mday)
+    e = time.mktime((t.tm_year, month, day, hour, int(minute or 0), 0, 0, 0, -1))
+    if e < now - 3600:      # no date: tomorrow; with a date: next year
+        e = time.mktime((t.tm_year + (1 if mon else 0), month, day + (0 if mon else 1), hour, int(minute or 0),
+                         0, 0, 0, -1))
+    return e
+
+
+def parse_usage(text: str, now: float) -> dict:
+    """The /usage text -> {"five_hour": {...}, "seven_day": {...}} (only what could be read)."""
+    out = {}
+    for key, label in (("five_hour", r"Current session"), ("seven_day", r"Current week \(all models\)")):
+        m = re.search(label + r":\s*(\d+(?:\.\d+)?)% used(.*)", text)
+        if not m:
+            continue
+        r = re.search(r"resets (.+)", m.group(2))
+        out[key] = {"used_percentage": float(m.group(1)), "resets_at": _reset_epoch(r.group(1), now) if r else None}
+    return out
+
+
+def poll_usage() -> dict:
+    """Ask Claude Code for the current numbers (0 tokens) and store them. Raises if that fails."""
+    os.makedirs(core.RELAY_DIR, exist_ok=True)
+    r = subprocess.run([core._claude_exe(), "-p", "--output-format", "json", "--no-session-persistence",
+                        "--strict-mcp-config"], input="/usage", cwd=core.RELAY_DIR, capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", timeout=90, creationflags=core.CREATE_NO_WINDOW)
+    now = time.time()
+    new = parse_usage(json.loads(r.stdout).get("result") or "", now)
+    if "five_hour" not in new:
+        raise ValueError("no usage numbers in the /usage answer")
+    u = _read(USAGE_FILE, {})
+    for k, w in new.items():
+        old = (u.get(k) or {}).get("resets_at")
+        if old and old > now and (w["resets_at"] is None or abs(old - w["resets_at"]) < 600):
+            w["resets_at"] = old        # same window: keep the exact value
+        u[k] = w
+    u["updated"] = now
+    _write(USAGE_FILE, u)
+    return u
+
+
 class UsageGuard:
     def __init__(self, sc):
         self.sc = sc            # SessionControl
@@ -89,6 +146,7 @@ class UsageGuard:
 
     def start(self):
         threading.Thread(target=self._loop, daemon=True).start()
+        threading.Thread(target=self._poll_loop, daemon=True).start()
 
     def _loop(self):
         while True:
@@ -98,6 +156,31 @@ class UsageGuard:
                 self.sc.log(f"Usage guard: {e}")
             time.sleep(20)
 
+    def poll_interval(self) -> int:
+        pct = (read_usage().get("five_hour") or {}).get("used_percentage") or 0
+        left = self.cfg()["usage_pause_pct"] - pct
+        return next(s for d, s in POLL_STEPS if left <= d)
+
+    def _poll_loop(self):
+        last, failing = 0.0, False
+        while True:
+            time.sleep(5)
+            try:
+                if (not self.cfg()["usage_auto_pause"] or self.state.get("paused") or self.sc.goodnight_running
+                        or time.time() - last < self.poll_interval()):
+                    continue
+                last = time.time()
+                self.sc.refresh()       # the list is otherwise only refreshed while the UI is open
+                if not any(c.running and c.mode == "active" for c in self.sc.cards):
+                    continue
+                poll_usage()
+                failing = False
+                self.tick()
+            except Exception as e:  # noqa: BLE001 - the status line numbers still work
+                if not failing:
+                    self.sc.log(f"Usage check failed (using the sessions' own numbers): {e}")
+                failing = True
+
     def tick(self):
         with self.lock:
             c, now = self.cfg(), time.time()
@@ -105,6 +188,8 @@ class UsageGuard:
             fh = u.get("five_hour") or {}
             paused = self.state.get("paused")
             if paused:
+                if self.sc.goodnight_running or self.sc.shutdown_at:
+                    return      # never wake sessions while Good night puts them to sleep
                 if now >= (paused.get("resets_at") or 0) + c["usage_wake_delay_min"] * 60:
                     self._resume(paused, u, c)
                 return
@@ -113,14 +198,14 @@ class UsageGuard:
             wk = u.get("seven_day") or {}
             wpct, wres = wk.get("used_percentage"), wk.get("resets_at")
             if (wpct is not None and wres and wres > now and wpct >= c["usage_week_stop_pct"]
-                    and self.state.get("handled_week") != wres):
+                    and abs((self.state.get("handled_week") or 0) - wres) >= 600):
                 self.state["handled_week"] = wres     # once per week window (the user can wake them early)
                 self.pause(wpct, wres, week=True)
                 return
             pct, resets = fh.get("used_percentage"), fh.get("resets_at")
             if pct is None or not resets or resets <= now or pct < c["usage_pause_pct"]:
                 return
-            if self.state.get("handled_window") == resets:
+            if abs((self.state.get("handled_window") or 0) - resets) < 600:
                 return      # already paused (or the user woke them) in this window
             self.state["handled_window"] = resets
             self.pause(pct, resets)
@@ -139,7 +224,7 @@ class UsageGuard:
                                 "sessions": [{"id": c.session_id, "name": c.name} for c in targets]}
         self.state["note"] = f"{label} at {pct:.0f}%: paused {len(names)} session(s) - wake-up after {reset_txt}"
         self._save()
-        self.sc.log(f"{label} {pct:.0f}%: soft-sleeping {', '.join(names)} until {reset_txt}")
+        self.sc.log(f"{label} {pct:.0f}%: {'soft' if week else 'hard'}-sleeping {', '.join(names)} until {reset_txt}")
         threading.Thread(target=self._send_pause, args=(targets, pct, reset_txt, week), daemon=True).start()
         return self.state["note"]
 
@@ -150,7 +235,7 @@ class UsageGuard:
         with self.sc.lock:
             for c in targets:
                 if res.get(c.name) == "ok" and c.session_id in self.sc.state.known:
-                    self.sc.state.known[c.session_id]["sleep"] = "soft"
+                    self.sc.state.known[c.session_id]["sleep"] = "soft" if week else "hard"
             self.sc.state.save()
         failed = [f"{n} ({r})" for n, r in res.items() if r != "ok"]
         if failed:
